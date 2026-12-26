@@ -1,0 +1,66 @@
+# Runs a publicly downloadable app on a real Apple chip and lets it read a few made-up sentences.
+name: Apple chip probe
+on:
+  workflow_dispatch:
+    inputs:
+      app: { description: "Apple build of the app (zip)", required: true }
+      sha256: { description: "SHA-256 of that zip", required: true }
+permissions: {}
+env:
+  APP: ${{ inputs.app }}
+  SHA: ${{ inputs.sha256 }}
+  RES: /Applications/LoudFlow.app/Contents/Resources
+  PYTHONIOENCODING: utf-8
+  PYTHONDONTWRITEBYTECODE: "1"
+jobs:
+  machine:
+    runs-on: macos-15
+    timeout-minutes: 3
+    steps:
+      - run: sw_vers; uname -m; sysctl machdep.cpu.brand_string hw.ncpu hw.memsize; df -h / | tail -1
+  read:
+    needs: machine
+    runs-on: macos-15
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        way: [prepared, fresh]
+    steps:
+      - name: Get the app and the test
+        env:
+          PROBE: ${{ secrets.PROBE }}
+        run: |
+          mkdir -p ~/work/out ~/work/data
+          printf '%s' "$PROBE" | base64 -D > ~/work/probe.py
+          curl -sSfL --retry 4 -o ~/work/app.zip "$APP"
+          echo "$SHA  $HOME/work/app.zip" | shasum -a 256 -c -
+          ditto -x -k ~/work/app.zip /Applications
+          : > ~/work/app.zip
+          codesign --verify --deep --strict /Applications/LoudFlow.app
+          echo "signature good"
+          npx -y @electron/asar@3.4.1 extract "$RES/app.asar" ~/work/asar
+          python3 ~/work/probe.py open "$RES/backend" ~/work
+          sysctl machdep.cpu.brand_string hw.ncpu hw.memsize; df -h / | tail -1
+      - name: Fetch, unpack, measure, install, then read directly
+        id: package
+        if: matrix.way == 'prepared'
+        run: LOUDFLOW_MING_MANIFEST=$HOME/work/manifest.json PYTHONPATH=$HOME/work/lift "$RES/runtime/python/bin/python3" -s -u ~/work/probe.py package "$RES/backend" ~/work/data ~/work/out/package
+      - name: Read through the engine as the app starts it
+        if: matrix.way == 'prepared' && !cancelled() && steps.package.outcome == 'success'
+        run: python3 -u ~/work/probe.py app "$RES" ~/work ~/work/out/app
+      - name: Empty data folder, like a new user
+        if: matrix.way == 'fresh'
+        run: python3 -u ~/work/probe.py fresh "$RES" ~/work ~/work/out/fresh
+      - name: Are the words right
+        if: "!cancelled()"
+        run: '"$RES/runtime/python/bin/python3" -s -u ~/work/probe.py words ~/work/out'
+      - name: Keep the engine's own notes
+        if: always()
+        run: |
+          for d in data fresh; do
+            if [ -f ~/work/$d/logs/ming.log ]; then cp ~/work/$d/logs/ming.log ~/work/out/ming-$d.log; fi
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "${{ matrix.way }}", path: ~/work/out, retention-days: 1 }
