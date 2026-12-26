@@ -1,0 +1,35 @@
+# What can this rented Mac do? Prints chip features and runs one tiny Metal kernel.
+name: Chip check
+on:
+  workflow_dispatch:
+    inputs:
+      machine: { description: "Which Mac", default: "macos-15" }
+permissions: {}
+jobs:
+  chip:
+    runs-on: ${{ inputs.machine }}
+    timeout-minutes: 5
+    steps:
+      - run: |
+          sysctl machdep.cpu.brand_string hw.ncpu hw.memsize
+          sysctl hw.optional.arm.FEAT_DotProd hw.optional.arm.FEAT_FP16 hw.optional.arm.FEAT_BF16 hw.optional.arm.FEAT_I8MM hw.optional.arm.FEAT_SME || true
+          cat > chip.swift <<'SWIFT'
+          import Metal
+          guard let d = MTLCreateSystemDefaultDevice() else { print("METAL none"); exit(0) }
+          let f: [(String, MTLGPUFamily)] = [("apple5", .apple5), ("apple6", .apple6), ("apple7", .apple7), ("apple8", .apple8), ("mac2", .mac2), ("metal3", .metal3)]
+          print("METAL", d.name, "memory", d.recommendedMaxWorkingSetSize / 1_000_000, "MB", f.filter { d.supportsFamily($0.1) }.map { $0.0 })
+          let src = "#include <metal_stdlib>\nusing namespace metal;\nkernel void k(device float* a [[buffer(0)]], uint i [[thread_position_in_grid]]) { float x = a[i]; for (int n = 0; n < 2000; n++) x = fma(x, 0.999f, 0.5f); a[i] = x; }"
+          do {
+            let lib = try d.makeLibrary(source: src, options: nil)
+            let p = try d.makeComputePipelineState(function: lib.makeFunction(name: "k")!)
+            let n = 1 << 20, b = d.makeBuffer(length: n * 4, options: .storageModeShared)!, q = d.makeCommandQueue()!
+            for _ in 0..<3 {
+              let c = q.makeCommandBuffer()!, e = c.makeComputeCommandEncoder()!
+              e.setComputePipelineState(p); e.setBuffer(b, offset: 0, index: 0)
+              e.dispatchThreads(MTLSize(width: n, height: 1, depth: 1), threadsPerThreadgroup: MTLSize(width: p.threadExecutionWidth, height: 1, depth: 1))
+              e.endEncoding(); c.commit(); c.waitUntilCompleted()
+              print("RUN status", c.status.rawValue, "ms", (c.gpuEndTime - c.gpuStartTime) * 1000, "GFLOPS", Double(n) * 4000 / (c.gpuEndTime - c.gpuStartTime) / 1e9, "width", p.threadExecutionWidth, "value", b.contents().load(as: Float.self))
+            }
+          } catch { print("METAL error", error) }
+          SWIFT
+          swift chip.swift
