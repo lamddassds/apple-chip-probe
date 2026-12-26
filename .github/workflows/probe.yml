@@ -5,6 +5,7 @@ on:
     inputs:
       app: { description: "Apple build of the app (zip)", required: true }
       sha256: { description: "SHA-256 of that zip", required: true }
+      machine: { description: "Which Mac", default: "macos-15" }
 permissions: {}
 env:
   APP: ${{ inputs.app }}
@@ -13,14 +14,8 @@ env:
   PYTHONIOENCODING: utf-8
   PYTHONDONTWRITEBYTECODE: "1"
 jobs:
-  machine:
-    runs-on: macos-15
-    timeout-minutes: 3
-    steps:
-      - run: sw_vers; uname -m; sysctl machdep.cpu.brand_string hw.ncpu hw.memsize; df -h / | tail -1
   read:
-    needs: machine
-    runs-on: macos-15
+    runs-on: ${{ inputs.machine }}
     timeout-minutes: 75
     strategy:
       fail-fast: false
