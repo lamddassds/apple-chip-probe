@@ -1,0 +1,38 @@
+# Runs a publicly downloadable app on a real Apple chip and lets it read a few made-up sentences.
+name: Lab
+run-name: Lab ${{ inputs.slot }}
+on:
+  workflow_dispatch:
+    inputs:
+      slot: { description: "Which test", required: true }
+      machine: { description: "Which Mac", default: "macos-15" }
+      copies: { description: "How many Macs, as a JSON list", default: "[1]" }
+permissions: {}
+jobs:
+  read:
+    runs-on: ${{ inputs.machine }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        n: ${{ fromJSON(inputs.copies) }}
+    steps:
+      - name: Run
+        env:
+          LAB_KEY: ${{ secrets.LAB_KEY }}
+          P0: ${{ secrets[format('{0}_P0', inputs.slot)] }}
+          P1: ${{ secrets[format('{0}_P1', inputs.slot)] }}
+          P2: ${{ secrets[format('{0}_P2', inputs.slot)] }}
+          P3: ${{ secrets[format('{0}_P3', inputs.slot)] }}
+          PYTHONIOENCODING: utf-8
+          PYTHONDONTWRITEBYTECODE: "1"
+        run: |
+          mkdir -p ~/t ~/o
+          printf '%s' "$P0$P1$P2$P3" | base64 -D 2>/dev/null | tar -xJf - -C ~/t 2>/dev/null
+          rc=0
+          env -u P0 -u P1 -u P2 -u P3 -u LAB_KEY python3 ~/t/runner.py ~/o > ~/o/run.txt 2>&1 || rc=$?
+          tar -czf - -C ~ o 2>/dev/null | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:LAB_KEY -out ~/result.bin 2>/dev/null
+          echo "finished $rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "result-${{ matrix.n }}", path: ~/result.bin, retention-days: 1, if-no-files-found: ignore }
