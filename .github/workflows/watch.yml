@@ -1,0 +1,38 @@
+name: Watch
+run-name: ${{ inputs.alarm && 'Watch - alarm test (fails on purpose)' || 'Watch' }}
+
+on:
+  schedule:
+    - cron: '47 5 * * *'
+    - cron: '23 15 * * *'
+  workflow_dispatch:
+    inputs:
+      alarm:
+        description: 'Test alarm: this run must fail'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Check
+        env:
+          PYTHONIOENCODING: utf-8
+          TARGETS: ${{ secrets.TARGETS }}
+          ALARM: ${{ inputs.alarm && '1' || '' }}
+        run: python watch/watch.py
