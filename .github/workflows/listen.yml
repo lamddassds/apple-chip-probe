@@ -1,0 +1,39 @@
+# Checks on free Linux machines whether every word of the made-up sentences was read aloud.
+name: Listen
+run-name: Listen ${{ inputs.run }}
+on:
+  workflow_dispatch:
+    inputs:
+      run: { description: "Which Lab run", required: true }
+      parts: { description: "How many machines, as a JSON list", default: "[0]" }
+      of: { description: "Number of machines", default: "1" }
+permissions: { actions: read }
+jobs:
+  listen:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        n: ${{ fromJSON(inputs.parts) }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { run-id: "${{ inputs.run }}", github-token: "${{ github.token }}", path: in }
+      - name: Listen
+        env:
+          LAB_KEY: ${{ secrets.LAB_KEY }}
+          LISTEN: ${{ secrets.LISTEN }}
+          OF: ${{ inputs.of }}
+          N: ${{ matrix.n }}
+        run: |
+          rc=0
+          mkdir -p ~/t ~/w ~/o
+          printf '%s' "$LISTEN" | base64 -d | tar -xJf - -C ~/t 2>/dev/null
+          for f in in/*/result.bin; do d=~/w/$(basename $(dirname $f)); mkdir -p $d; openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:LAB_KEY -in $f 2>/dev/null | tar -xzf - -C $d 2>/dev/null; done
+          pip install -q faster-whisper > ~/o/pip.txt 2>&1
+          env -u LISTEN -u LAB_KEY python3 ~/t/hoer.py ~/w ~/t/sprachen.json ~/o/teil-$N.json $N $OF > ~/o/run-$N.txt 2>&1 || rc=$?
+          tar -czf - -C ~ o 2>/dev/null | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:LAB_KEY -out ~/result.bin 2>/dev/null
+          echo "finished $rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "heard-${{ matrix.n }}", path: ~/result.bin, retention-days: 1, if-no-files-found: ignore }
