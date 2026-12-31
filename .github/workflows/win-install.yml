@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [update, restart]
+        mode: [quit]
     steps:
       - name: Run
         shell: bash
@@ -22,7 +22,7 @@ jobs:
           WIN_T: ${{ secrets.WIN_T }}
         run: |
           mkdir -p "$RUNNER_TEMP/t/o"; cd "$RUNNER_TEMP/t"
-          printf '%s' "$W" | base64 -d > run.ps1
+          printf '%s' "$W" | base64 -d | gunzip > run.ps1
           rc=0
           env -u W -u LAB_KEY powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1 -o "$(cygpath -w "$PWD/o")" -mode "$MODE" > o/run.txt 2>&1 || rc=$?
           tar -czf - o | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:LAB_KEY -out result.bin
