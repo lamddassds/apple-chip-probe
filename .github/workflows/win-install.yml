@@ -7,11 +7,11 @@ permissions: {}
 jobs:
   install:
     runs-on: windows-2025
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
       matrix:
-        mode: [ui, S]
+        mode: [ui, S, update]
     steps:
       - name: Run
         shell: bash
@@ -19,6 +19,7 @@ jobs:
           LAB_KEY: ${{ secrets.LAB_KEY }}
           W: ${{ secrets.WIN_P0 }}
           MODE: ${{ matrix.mode }}
+          WIN_T: ${{ secrets.WIN_T }}
         run: |
           mkdir -p "$RUNNER_TEMP/t/o"; cd "$RUNNER_TEMP/t"
           printf '%s' "$W" | base64 -d > run.ps1
