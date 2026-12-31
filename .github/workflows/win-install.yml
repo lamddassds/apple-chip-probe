@@ -1,0 +1,32 @@
+# Installs a publicly downloadable app on a clean Windows, once by hand and once silently.
+name: Windows install check
+on:
+  push:
+    branches: [win-install]
+permissions: {}
+jobs:
+  install:
+    runs-on: windows-2025
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [ui, S]
+    steps:
+      - name: Run
+        shell: bash
+        env:
+          LAB_KEY: ${{ secrets.LAB_KEY }}
+          W: ${{ secrets.WIN_P0 }}
+          MODE: ${{ matrix.mode }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/t/o"; cd "$RUNNER_TEMP/t"
+          printf '%s' "$W" | base64 -d > run.ps1
+          rc=0
+          env -u W -u LAB_KEY powershell -NoProfile -ExecutionPolicy Bypass -File run.ps1 -o "$(cygpath -w "$PWD/o")" -mode "$MODE" > o/run.txt 2>&1 || rc=$?
+          tar -czf - o | openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:LAB_KEY -out result.bin
+          cp result.bin "$RUNNER_TEMP/result.bin"
+          echo "finished $rc"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: "result-${{ matrix.mode }}", path: "${{ runner.temp }}/result.bin", retention-days: 1, if-no-files-found: ignore }
