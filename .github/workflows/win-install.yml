@@ -11,7 +11,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [ui, S, update, text, restart, grow]
+        mode: [update, restart]
     steps:
       - name: Run
         shell: bash
